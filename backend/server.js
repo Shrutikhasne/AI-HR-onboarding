@@ -2,9 +2,22 @@ require('dotenv').config();
 
 const express = require('express');
 const cors = require('cors');
+const { Pool } = require('pg');
+const { MongoClient } = require('mongodb');
 
 const app = express();
 const port = process.env.PORT || 3000;
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL || 'postgres://hr_app:hr_app_password@localhost:5432/ai_hr',
+  connectionTimeoutMillis: 3000
+});
+const mongoClient = new MongoClient(
+  process.env.MONGODB_URI || 'mongodb://localhost:27017/ai_hr_agent',
+  { serverSelectionTimeoutMS: 3000 }
+);
+let mongoDatabase = null;
+let postgresStatus = 'disconnected';
+let mongoStatus = 'disconnected';
 
 app.use(cors());
 app.use(express.json());
@@ -16,16 +29,59 @@ const employees = [
   { name:'Marcus Chen', role:'Account Executive', department:'Sales', startDate:'Jan 05, 2027', progress:60, status:'On track', initials:'MC', color:'#55a88a' }
 ];
 
-app.get('/api/health', (_request, response) => {
+async function connectDatabases() {
+  try {
+    await pool.query('SELECT 1');
+    postgresStatus = 'connected';
+  } catch {
+    postgresStatus = 'disconnected';
+  }
+
+  try {
+    await mongoClient.connect();
+    mongoDatabase = mongoClient.db();
+    await mongoDatabase.command({ ping: 1 });
+    mongoStatus = 'connected';
+  } catch {
+    mongoStatus = 'disconnected';
+  }
+}
+
+async function getEmployees() {
+  if (postgresStatus !== 'connected') return employees;
+  try {
+    const result = await pool.query(
+      `SELECT name, designation AS role, department,
+              to_char(joining_date, 'Mon DD, YYYY') AS "startDate",
+              onboarding_progress AS progress, onboarding_status AS status
+       FROM employees ORDER BY joining_date NULLS LAST, name`
+    );
+    if (!result.rows.length) return employees;
+    return result.rows.map((employee) => ({
+      ...employee,
+      initials: employee.name.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase(),
+      color: '#6956d9'
+    }));
+  } catch {
+    postgresStatus = 'disconnected';
+    return employees;
+  }
+}
+
+app.get('/api/health', async (_request, response) => {
+  if (postgresStatus === 'connected') {
+    try { await pool.query('SELECT 1'); } catch { postgresStatus = 'disconnected'; }
+  }
   response.json({
     status: 'ok',
     service: 'AI HR Onboarding API',
-    openAiConfigured: Boolean(process.env.OPENAI_API_KEY)
+    openAiConfigured: Boolean(process.env.OPENAI_API_KEY),
+    databases: { postgres: postgresStatus, mongodb: mongoStatus }
   });
 });
 
-app.get('/api/dashboard', (_request, response) => {
-  response.json({ employees });
+app.get('/api/dashboard', async (_request, response) => {
+  response.json({ employees: await getEmployees() });
 });
 
 app.post('/api/copilot', async (request, response) => {
@@ -77,6 +133,20 @@ app.post('/api/copilot', async (request, response) => {
       return response.status(502).json({ error: 'OpenAI returned an empty response.' });
     }
 
+    if (mongoDatabase) {
+      await mongoDatabase.collection('agent_conversations').insertOne({
+        role: 'hr-copilot',
+        message,
+        answer,
+        createdAt: new Date()
+      }).catch(() => undefined);
+      await mongoDatabase.collection('tool_execution_history').insertOne({
+        tool: 'openai.chat.completions',
+        status: 'succeeded',
+        createdAt: new Date()
+      }).catch(() => undefined);
+    }
+
     return response.json({ answer });
   } catch (error) {
     if (error.name === 'AbortError') {
@@ -88,6 +158,8 @@ app.post('/api/copilot', async (request, response) => {
   }
 });
 
-app.listen(port, () => {
-  console.log(`AI HR API listening on http://localhost:${port}`);
+connectDatabases().finally(() => {
+  app.listen(port, () => {
+    console.log(`AI HR API listening on http://localhost:${port}`);
+  });
 });
