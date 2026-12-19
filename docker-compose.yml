@@ -41,12 +41,29 @@ services:
       mongo:
         condition: service_started
 
+  ai-agent:
+    build: ./ai-agent
+    env_file:
+      - ./backend/.env
+    environment:
+      AGENT_PORT: 3001
+      DATABASE_URL: postgres://hr_app:hr_app_password@postgres:5432/ai_hr
+      MONGODB_URI: mongodb://mongo:27017/ai_hr_agent
+    ports:
+      - "3001:3001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mongo:
+        condition: service_started
+
   frontend:
     build: ./frontend
     ports:
       - "8080:80"
     depends_on:
       - backend
+      - ai-agent
 
 volumes:
   postgres_data:

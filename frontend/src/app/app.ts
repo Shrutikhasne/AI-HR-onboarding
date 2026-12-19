@@ -62,9 +62,9 @@ interface Employee {
 
           <aside class="right-column">
             <article class="panel copilot">
-              <div class="copilot-title"><div class="spark">✦</div><div><h2>HR Copilot</h2><p>Ask about your workforce</p></div></div>
-              <button class="suggestion" (click)="askSuggestion('Show AI/ML employees who joined this month')">Show AI/ML employees who joined this month</button>
-              <button class="suggestion" (click)="askSuggestion('Which onboarding plans are incomplete?')">Which onboarding plans are incomplete?</button>
+              <div class="copilot-title"><div class="spark">✦</div><div><h2>HR Task Agent</h2><p>Completed work and pending tasks</p></div></div>
+              <button class="suggestion" (click)="askSuggestion('What tasks has James Wilson completed?')">What tasks has James Wilson completed?</button>
+              <button class="suggestion" (click)="askSuggestion('What work should Priya Sharma do next?')">What work should Priya Sharma do next?</button>
               @if (copilotAnswer()) {
                 <div class="copilot-answer">{{ copilotAnswer() }}</div>
               }
@@ -72,7 +72,7 @@ interface Employee {
                 <div class="copilot-error">{{ copilotError() }}</div>
               }
               <div class="copilot-input">
-                <input aria-label="Ask HR Copilot" placeholder="Ask HR Copilot..." [value]="copilotQuestion()" (input)="updateCopilotQuestion($event)" (keyup.enter)="sendCopilot()" [disabled]="copilotBusy()" />
+                <input aria-label="Ask HR Task Agent" placeholder="Ask about employee tasks..." [value]="copilotQuestion()" (input)="updateCopilotQuestion($event)" (keyup.enter)="sendCopilot()" [disabled]="copilotBusy()" />
                 <button (click)="sendCopilot()" [disabled]="copilotBusy()">{{ copilotBusy() ? '...' : '→' }}</button>
               </div>
             </article>
@@ -151,7 +151,7 @@ export class App {
     this.copilotBusy.set(true);
     this.copilotAnswer.set('');
     this.copilotError.set('');
-    this.http.post<{ answer: string; error?: string }>('/api/copilot', { message }).subscribe({
+    this.http.post<{ answer: string; error?: string }>('/agent/api/chat', { message }).subscribe({
       next: (result: { answer: string }) => {
         this.copilotAnswer.set(result.answer);
         this.copilotBusy.set(false);

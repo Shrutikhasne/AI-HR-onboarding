@@ -1,0 +1,133 @@
+require('dotenv').config({ path: process.env.ENV_FILE || '../backend/.env' });
+
+const express = require('express');
+const cors = require('cors');
+const { Pool } = require('pg');
+const { MongoClient } = require('mongodb');
+
+const app = express();
+const port = process.env.AGENT_PORT || 3001;
+
+app.use(cors());
+app.use(express.json({ limit: '100kb' }));
+
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  connectionTimeoutMillis: 3000
+});
+const mongoClient = new MongoClient(process.env.MONGODB_URI || 'mongodb://localhost:27017/ai_hr_agent', {
+  serverSelectionTimeoutMS: 3000
+});
+let mongoDatabase = null;
+
+const fallbackTasks = [
+  { employee_id: 'EMP-1001', name: 'Olivia Martin', title: 'Complete I-9 documentation', owner: 'Olivia Martin', category: 'Documents', status: 'completed', due_date: '2026-12-18' },
+  { employee_id: 'EMP-1001', name: 'Olivia Martin', title: 'Set up design tools', owner: 'Olivia Martin', category: 'IT', status: 'completed', due_date: '2026-12-19' },
+  { employee_id: 'EMP-1001', name: 'Olivia Martin', title: 'Manager introduction meeting', owner: 'Olivia Martin', category: 'Meetings', status: 'pending', due_date: '2026-12-21' },
+  { employee_id: 'EMP-1002', name: 'James Wilson', title: 'Complete security training', owner: 'James Wilson', category: 'Compliance', status: 'pending', due_date: '2026-12-20' },
+  { employee_id: 'EMP-1002', name: 'James Wilson', title: 'Request engineering GitHub access', owner: 'IT', category: 'IT', status: 'completed', due_date: '2026-12-19' },
+  { employee_id: 'EMP-1002', name: 'James Wilson', title: 'Submit emergency contact', owner: 'James Wilson', category: 'Documents', status: 'pending', due_date: '2026-12-21' },
+  { employee_id: 'EMP-1003', name: 'Priya Sharma', title: 'Complete benefits enrollment', owner: 'Priya Sharma', category: 'Documents', status: 'pending', due_date: '2026-12-30' },
+  { employee_id: 'EMP-1003', name: 'Priya Sharma', title: 'ML platform access request', owner: 'IT', category: 'IT', status: 'completed', due_date: '2026-12-28' },
+  { employee_id: 'EMP-1004', name: 'Marcus Chen', title: 'Submit signed offer documents', owner: 'Marcus Chen', category: 'Documents', status: 'completed', due_date: '2026-12-22' },
+  { employee_id: 'EMP-1004', name: 'Marcus Chen', title: 'Schedule regional sales training', owner: 'Manager', category: 'Training', status: 'pending', due_date: '2026-12-29' }
+];
+
+async function connectMongo() {
+  try {
+    await mongoClient.connect();
+    mongoDatabase = mongoClient.db();
+  } catch {
+    mongoDatabase = null;
+  }
+}
+
+async function getTaskContext() {
+  if (process.env.DATABASE_URL) {
+    try {
+      const result = await pool.query(`
+        SELECT t.employee_id, e.name, t.title, t.owner, t.category,
+               t.status, to_char(t.due_date, 'YYYY-MM-DD') AS due_date
+        FROM onboarding_tasks t
+        JOIN employees e ON e.employee_id = t.employee_id
+        ORDER BY e.name, t.status, t.due_date
+      `);
+      if (result.rows.length) return result.rows;
+    } catch {
+      // Fall back to local sample task data when PostgreSQL is unavailable.
+    }
+  }
+  return fallbackTasks;
+}
+
+app.get('/health', (_request, response) => {
+  response.json({
+    status: 'ok',
+    service: 'AI HR Task Agent',
+    openAiConfigured: Boolean(process.env.OPENAI_API_KEY)
+  });
+});
+
+app.get('/api/tasks', async (_request, response) => {
+  response.json({ tasks: await getTaskContext() });
+});
+
+app.post('/api/chat', async (request, response) => {
+  const message = typeof request.body?.message === 'string' ? request.body.message.trim() : '';
+  if (!message) return response.status(400).json({ error: 'A message is required.' });
+  if (message.length > 2000) return response.status(400).json({ error: 'Message must be 2000 characters or fewer.' });
+  if (!process.env.OPENAI_API_KEY) return response.status(503).json({ error: 'OPENAI_API_KEY is not configured for the task agent.' });
+
+  const tasks = await getTaskContext();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 30000);
+
+  try {
+    const openAiResponse = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
+        temperature: 0,
+        messages: [
+          {
+            role: 'system',
+            content: `You are a separate HR task-status agent. Answer only from the task records below. Distinguish completed tasks from pending tasks. If asked "what did employee do" or "what is done", list completed tasks. If asked "what should work" or pending work, list pending tasks. Do not invent records. Task records: ${JSON.stringify(tasks)}`
+          },
+          { role: 'user', content: message }
+        ]
+      }),
+      signal: controller.signal
+    });
+    const data = await openAiResponse.json();
+    if (!openAiResponse.ok) {
+      return response.status(openAiResponse.status >= 500 ? 502 : 401).json({
+        error: data?.error?.message || 'OpenAI request failed.'
+      });
+    }
+    const answer = data?.choices?.[0]?.message?.content?.trim();
+    if (!answer) return response.status(502).json({ error: 'OpenAI returned an empty response.' });
+
+    if (mongoDatabase) {
+      await mongoDatabase.collection('agent_conversations').insertOne({
+        agent: 'hr-task-agent',
+        message,
+        answer,
+        createdAt: new Date()
+      }).catch(() => undefined);
+    }
+    return response.json({ answer, taskCount: tasks.length });
+  } catch (error) {
+    if (error.name === 'AbortError') return response.status(504).json({ error: 'Task agent request timed out.' });
+    return response.status(502).json({ error: 'Could not reach OpenAI.' });
+  } finally {
+    clearTimeout(timeout);
+  }
+});
+
+connectMongo().finally(() => {
+  app.listen(port, () => console.log(`AI HR Task Agent listening on http://localhost:${port}`));
+});
