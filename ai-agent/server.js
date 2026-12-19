@@ -90,6 +90,34 @@ async function getEmployeeContext() {
   return fallbackEmployees;
 }
 
+function answerFromRecords(message, employees, tasks) {
+  const query = message.toLowerCase();
+  const employee = employees.find((item) => query.includes(item.name.toLowerCase()) || query.includes(item.name.split(' ')[0].toLowerCase()));
+
+  if (employee && (query.includes('completed') || query.includes('done') || query.includes('task'))) {
+    const employeeTasks = tasks.filter((task) => task.name === employee.name || task.employee_id === employee.employee_id);
+    const completed = employeeTasks.filter((task) => task.status === 'completed');
+    const pending = employeeTasks.filter((task) => task.status !== 'completed');
+    return `${employee.name} completed: ${completed.length ? completed.map((task) => task.title).join('; ') : 'no recorded completed tasks'}. Pending work: ${pending.length ? pending.map((task) => task.title).join('; ') : 'none recorded'}.`;
+  }
+
+  if (employee) {
+    return `${employee.name} is ${employee.employment_type} ${employee.designation} in ${employee.department}, located in ${employee.location}. Joined ${employee.joining_date}. Skills: ${(employee.skills || []).join(', ') || 'not recorded'}. Onboarding: ${employee.onboarding_status} (${employee.onboarding_progress}% complete).`;
+  }
+
+  if (query.includes('pending') || query.includes('should') || query.includes('next') || query.includes('work')) {
+    const pending = tasks.filter((task) => task.status !== 'completed');
+    return `Pending work: ${pending.map((task) => `${task.name} - ${task.title}`).join('; ')}.`;
+  }
+
+  if (query.includes('completed') || query.includes('done')) {
+    const completed = tasks.filter((task) => task.status === 'completed');
+    return `Completed tasks: ${completed.map((task) => `${task.name} - ${task.title}`).join('; ')}.`;
+  }
+
+  return `I found ${employees.length} employee records. Ask for an employee profile, completed tasks, or pending work, for example: "Tell me about Priya Sharma".`;
+}
+
 app.get('/health', (_request, response) => {
   response.json({
     status: 'ok',
@@ -138,6 +166,10 @@ app.post('/api/chat', async (request, response) => {
     });
     const data = await openAiResponse.json();
     if (!openAiResponse.ok) {
+      if ([401, 402, 429].includes(openAiResponse.status)) {
+        const answer = answerFromRecords(message, employees, tasks);
+        return response.json({ answer, employeeCount: employees.length, taskCount: tasks.length, source: 'local fallback' });
+      }
       return response.status(openAiResponse.status >= 500 ? 502 : 401).json({
         error: data?.error?.message || 'OpenAI request failed.'
       });
