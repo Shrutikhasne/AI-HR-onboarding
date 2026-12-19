@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 
 interface Employee {
@@ -63,9 +63,18 @@ interface Employee {
           <aside class="right-column">
             <article class="panel copilot">
               <div class="copilot-title"><div class="spark">✦</div><div><h2>HR Copilot</h2><p>Ask about your workforce</p></div></div>
-              <div class="suggestion">Show AI/ML employees who joined this month</div>
-              <div class="suggestion">Which onboarding plans are incomplete?</div>
-              <div class="copilot-input"><input aria-label="Ask HR Copilot" placeholder="Ask HR Copilot..." /><button>→</button></div>
+              <button class="suggestion" (click)="askSuggestion('Show AI/ML employees who joined this month')">Show AI/ML employees who joined this month</button>
+              <button class="suggestion" (click)="askSuggestion('Which onboarding plans are incomplete?')">Which onboarding plans are incomplete?</button>
+              @if (copilotAnswer()) {
+                <div class="copilot-answer">{{ copilotAnswer() }}</div>
+              }
+              @if (copilotError()) {
+                <div class="copilot-error">{{ copilotError() }}</div>
+              }
+              <div class="copilot-input">
+                <input aria-label="Ask HR Copilot" placeholder="Ask HR Copilot..." [value]="copilotQuestion()" (input)="updateCopilotQuestion($event)" (keyup.enter)="sendCopilot()" [disabled]="copilotBusy()" />
+                <button (click)="sendCopilot()" [disabled]="copilotBusy()">{{ copilotBusy() ? '...' : '→' }}</button>
+              </div>
             </article>
 
             <article class="panel attention">
@@ -100,7 +109,7 @@ interface Employee {
     .content-grid{display:grid;grid-template-columns:minmax(680px,1fr) 310px;gap:18px}.panel{background:white;border:1px solid var(--line);border-radius:12px}.panel-header{display:flex;justify-content:space-between;align-items:center;padding:18px 20px;border-bottom:1px solid var(--line)}.panel-header p{color:var(--muted);font-size:11px;margin-top:5px}.text-button{border:0;background:none;color:#6956d9;font-weight:700;font-size:12px}
     .table-row{display:grid;grid-template-columns:2fr 1fr 1fr 1fr .8fr;align-items:center;gap:10px;padding:13px 20px;border-bottom:1px solid var(--line);font-size:12px}.table-head{font-size:10px;text-transform:uppercase;letter-spacing:.7px;color:#99a1b2;font-weight:700;padding-top:11px;padding-bottom:11px}.table-row:last-child{border-bottom:0}
     .employee{display:flex;align-items:center;gap:10px}.employee-avatar{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;color:white;font-size:11px;font-weight:700}.employee strong,.employee small{display:block}.employee small{color:var(--muted);margin-top:3px}.progress-wrap{display:flex;align-items:center;gap:7px}.progress{height:5px;width:65px;background:#edf0f5;border-radius:10px;overflow:hidden}.progress i{display:block;height:100%;background:#6956d9;border-radius:10px}.progress-wrap small{color:var(--muted)}.status{justify-self:start;padding:5px 8px;border-radius:12px;background:#fff2d9;color:#bd7921;font-size:10px}.status.complete{background:#eaf8f1;color:#27875a}
-    .right-column{display:grid;gap:18px}.copilot{padding:18px;background:linear-gradient(145deg,#fff 0%,#faf9ff 100%)}.copilot-title{display:flex;gap:10px;align-items:center;margin-bottom:14px}.copilot-title p{font-size:11px;color:var(--muted);margin-top:3px}.spark{width:34px;height:34px;border-radius:9px;background:#6956d9;color:white;display:grid;place-items:center}.suggestion{border:1px solid #e8e5f7;background:white;border-radius:8px;padding:10px;font-size:11px;margin-top:8px;color:#50586d}.copilot-input{display:flex;margin-top:12px;border:1px solid #dedbea;border-radius:8px;padding-left:10px;background:white}.copilot-input input{border:0;outline:0;min-width:0;width:100%;font-size:11px}.copilot-input button{border:0;background:#6956d9;color:white;width:29px;height:29px;margin:3px;border-radius:7px}
+    .right-column{display:grid;gap:18px}.copilot{padding:18px;background:linear-gradient(145deg,#fff 0%,#faf9ff 100%)}.copilot-title{display:flex;gap:10px;align-items:center;margin-bottom:14px}.copilot-title p{font-size:11px;color:var(--muted);margin-top:3px}.spark{width:34px;height:34px;border-radius:9px;background:#6956d9;color:white;display:grid;place-items:center}.suggestion{display:block;width:100%;text-align:left;border:1px solid #e8e5f7;background:white;border-radius:8px;padding:10px;font-size:11px;margin-top:8px;color:#50586d}.copilot-answer{font-size:11px;line-height:1.45;background:#f1effd;border-radius:8px;padding:10px;margin-top:10px;white-space:pre-wrap}.copilot-error{font-size:11px;color:#b53b3b;background:#fff0f0;border-radius:8px;padding:8px;margin-top:10px}.copilot-input{display:flex;margin-top:12px;border:1px solid #dedbea;border-radius:8px;padding-left:10px;background:white}.copilot-input input{border:0;outline:0;min-width:0;width:100%;font-size:11px}.copilot-input button{border:0;background:#6956d9;color:white;width:29px;height:29px;margin:3px;border-radius:7px}.copilot-input button:disabled{opacity:.65}
     .attention .panel-header{border-bottom:0}.attention-item{display:grid;grid-template-columns:32px 1fr auto;gap:9px;align-items:center;padding:11px 18px}.attention-icon{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;font-weight:800}.attention-icon.red{background:#fff0f0;color:#d95858}.attention-icon.amber{background:#fff5df;color:#d49129}.attention-icon.blue{background:#edf5ff;color:#4384d8}.attention-item strong,.attention-item small{display:block}.attention-item strong{font-size:11px}.attention-item small{color:var(--muted);font-size:9px;margin-top:3px}.attention-item>span{color:#99a1b2}
     @media(max-width:1100px){.metrics{grid-template-columns:repeat(2,1fr)}.content-grid{grid-template-columns:1fr}.right-column{grid-template-columns:1fr 1fr}}
     @media(max-width:760px){.shell{grid-template-columns:76px 1fr}.sidebar{padding:20px 10px}.brand span:last-child,.nav-item:not(.active){font-size:0}.brand{margin-left:11px}.nav-item{justify-content:center}.nav-icon{font-size:18px}.profile{display:none}main{padding:24px 16px}.header-actions .icon-button{display:none}.metrics{grid-template-columns:1fr 1fr}.content-grid{grid-template-columns:1fr}.right-column{grid-template-columns:1fr}.onboarding{overflow:auto}.table{min-width:680px}}
@@ -108,6 +117,10 @@ interface Employee {
 })
 export class App {
   private readonly http = inject(HttpClient);
+  protected readonly copilotQuestion = signal('');
+  protected readonly copilotAnswer = signal('');
+  protected readonly copilotError = signal('');
+  protected readonly copilotBusy = signal(false);
   protected readonly employees = signal<Employee[]>([
     { name:'Olivia Martin', role:'Senior Product Designer', department:'Design', startDate:'Dec 20, 2026', progress:75, status:'On track', initials:'OM', color:'#7d67d8' },
     { name:'James Wilson', role:'Software Engineer', department:'Engineering', startDate:'Dec 22, 2026', progress:45, status:'Needs action', initials:'JW', color:'#4d96c7' },
@@ -119,6 +132,34 @@ export class App {
     this.http.get<{ employees: Employee[] }>('/api/dashboard').subscribe({
       next: (data: { employees: Employee[] }) => { if (data.employees?.length) this.employees.set(data.employees); },
       error: () => undefined
+    });
+  }
+
+  protected updateCopilotQuestion(event: Event): void {
+    this.copilotQuestion.set((event.target as HTMLInputElement).value);
+  }
+
+  protected askSuggestion(question: string): void {
+    this.copilotQuestion.set(question);
+    this.sendCopilot();
+  }
+
+  protected sendCopilot(): void {
+    const message = this.copilotQuestion().trim();
+    if (!message || this.copilotBusy()) return;
+
+    this.copilotBusy.set(true);
+    this.copilotAnswer.set('');
+    this.copilotError.set('');
+    this.http.post<{ answer: string; error?: string }>('/api/copilot', { message }).subscribe({
+      next: (result: { answer: string }) => {
+        this.copilotAnswer.set(result.answer);
+        this.copilotBusy.set(false);
+      },
+      error: (result: HttpErrorResponse) => {
+        this.copilotError.set(result.error?.error || 'Unable to reach the HR Copilot.');
+        this.copilotBusy.set(false);
+      }
     });
   }
 }
