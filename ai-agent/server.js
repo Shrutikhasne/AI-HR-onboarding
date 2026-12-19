@@ -1,4 +1,8 @@
-require('dotenv').config({ path: process.env.ENV_FILE || '../backend/.env' });
+const path = require('path');
+
+require('dotenv').config({
+  path: process.env.ENV_FILE || path.join(__dirname, '..', 'backend', '.env')
+});
 
 const express = require('express');
 const cors = require('cors');
@@ -19,6 +23,13 @@ const mongoClient = new MongoClient(process.env.MONGODB_URI || 'mongodb://localh
   serverSelectionTimeoutMS: 3000
 });
 let mongoDatabase = null;
+
+const fallbackEmployees = [
+  { employee_id: 'EMP-1001', name: 'Olivia Martin', email: 'olivia.martin@example.com', department: 'Design', designation: 'Senior Product Designer', joining_date: '2026-12-20', employment_type: 'Full-time', location: 'London', skills: ['Figma', 'UX'], onboarding_status: 'On track', onboarding_progress: 75 },
+  { employee_id: 'EMP-1002', name: 'James Wilson', email: 'james.wilson@example.com', department: 'Engineering', designation: 'Software Engineer', joining_date: '2026-12-22', employment_type: 'Full-time', location: 'New York', skills: ['Node.js', 'Angular'], onboarding_status: 'Needs action', onboarding_progress: 45 },
+  { employee_id: 'EMP-1003', name: 'Priya Sharma', email: 'priya.sharma@example.com', department: 'AI / ML', designation: 'ML Engineer', joining_date: '2027-01-02', employment_type: 'Full-time', location: 'Bangalore', skills: ['Python', 'Machine Learning'], onboarding_status: 'In progress', onboarding_progress: 30 },
+  { employee_id: 'EMP-1004', name: 'Marcus Chen', email: 'marcus.chen@example.com', department: 'Sales', designation: 'Account Executive', joining_date: '2027-01-05', employment_type: 'Full-time', location: 'Singapore', skills: ['B2B Sales', 'CRM'], onboarding_status: 'On track', onboarding_progress: 60 }
+];
 
 const fallbackTasks = [
   { employee_id: 'EMP-1001', name: 'Olivia Martin', title: 'Complete I-9 documentation', owner: 'Olivia Martin', category: 'Documents', status: 'completed', due_date: '2026-12-18' },
@@ -60,10 +71,29 @@ async function getTaskContext() {
   return fallbackTasks;
 }
 
+async function getEmployeeContext() {
+  if (process.env.DATABASE_URL) {
+    try {
+      const result = await pool.query(`
+        SELECT employee_id, name, email, department, designation,
+               to_char(joining_date, 'YYYY-MM-DD') AS joining_date,
+               employment_type, location, skills, onboarding_status,
+               onboarding_progress
+        FROM employees
+        ORDER BY name
+      `);
+      if (result.rows.length) return result.rows;
+    } catch {
+      // Fall back to local sample employee data when PostgreSQL is unavailable.
+    }
+  }
+  return fallbackEmployees;
+}
+
 app.get('/health', (_request, response) => {
   response.json({
     status: 'ok',
-    service: 'AI HR Task Agent',
+    service: 'AI Employee Agent',
     openAiConfigured: Boolean(process.env.OPENAI_API_KEY)
   });
 });
@@ -72,13 +102,17 @@ app.get('/api/tasks', async (_request, response) => {
   response.json({ tasks: await getTaskContext() });
 });
 
+app.get('/api/employees', async (_request, response) => {
+  response.json({ employees: await getEmployeeContext() });
+});
+
 app.post('/api/chat', async (request, response) => {
   const message = typeof request.body?.message === 'string' ? request.body.message.trim() : '';
   if (!message) return response.status(400).json({ error: 'A message is required.' });
   if (message.length > 2000) return response.status(400).json({ error: 'Message must be 2000 characters or fewer.' });
   if (!process.env.OPENAI_API_KEY) return response.status(503).json({ error: 'OPENAI_API_KEY is not configured for the task agent.' });
 
-  const tasks = await getTaskContext();
+  const [employees, tasks] = await Promise.all([getEmployeeContext(), getTaskContext()]);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 30000);
 
@@ -95,7 +129,7 @@ app.post('/api/chat', async (request, response) => {
         messages: [
           {
             role: 'system',
-            content: `You are a separate HR task-status agent. Answer only from the task records below. Distinguish completed tasks from pending tasks. If asked "what did employee do" or "what is done", list completed tasks. If asked "what should work" or pending work, list pending tasks. Do not invent records. Task records: ${JSON.stringify(tasks)}`
+            content: `You are a separate AI employee and HR task agent. Answer only from the employee records and task records below. For employee questions, use employee profiles (name, role, department, joining date, location, skills, employment type, onboarding status/progress). For task questions, distinguish completed tasks from pending tasks. If asked what an employee completed, list completed tasks. If asked what an employee should do next, list pending tasks. Do not invent records or infer facts not present. Employee records: ${JSON.stringify(employees)} Task records: ${JSON.stringify(tasks)}`
           },
           { role: 'user', content: message }
         ]
@@ -113,13 +147,13 @@ app.post('/api/chat', async (request, response) => {
 
     if (mongoDatabase) {
       await mongoDatabase.collection('agent_conversations').insertOne({
-        agent: 'hr-task-agent',
+        agent: 'ai-employee-agent',
         message,
         answer,
         createdAt: new Date()
       }).catch(() => undefined);
     }
-    return response.json({ answer, taskCount: tasks.length });
+    return response.json({ answer, employeeCount: employees.length, taskCount: tasks.length });
   } catch (error) {
     if (error.name === 'AbortError') return response.status(504).json({ error: 'Task agent request timed out.' });
     return response.status(502).json({ error: 'Could not reach OpenAI.' });
@@ -129,5 +163,5 @@ app.post('/api/chat', async (request, response) => {
 });
 
 connectMongo().finally(() => {
-  app.listen(port, () => console.log(`AI HR Task Agent listening on http://localhost:${port}`));
+  app.listen(port, () => console.log(`AI Employee Agent listening on http://localhost:${port}`));
 });

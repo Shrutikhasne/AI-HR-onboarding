@@ -62,9 +62,9 @@ interface Employee {
 
           <aside class="right-column">
             <article class="panel copilot">
-              <div class="copilot-title"><div class="spark">✦</div><div><h2>HR Task Agent</h2><p>Completed work and pending tasks</p></div></div>
-              <button class="suggestion" (click)="askSuggestion('What tasks has James Wilson completed?')">What tasks has James Wilson completed?</button>
-              <button class="suggestion" (click)="askSuggestion('What work should Priya Sharma do next?')">What work should Priya Sharma do next?</button>
+              <div class="copilot-title"><div class="spark">✦</div><div><h2>AI Employee Agent</h2><p>Employee profiles and task status</p></div></div>
+              <button class="suggestion" (click)="askSuggestion('Tell me about Priya Sharma')">Tell me about Priya Sharma</button>
+              <button class="suggestion" (click)="askSuggestion('What tasks has James Wilson completed and what should he do next?')">James Wilson: completed and pending tasks</button>
               @if (copilotAnswer()) {
                 <div class="copilot-answer">{{ copilotAnswer() }}</div>
               }
@@ -72,7 +72,7 @@ interface Employee {
                 <div class="copilot-error">{{ copilotError() }}</div>
               }
               <div class="copilot-input">
-                <input aria-label="Ask HR Task Agent" placeholder="Ask about employee tasks..." [value]="copilotQuestion()" (input)="updateCopilotQuestion($event)" (keyup.enter)="sendCopilot()" [disabled]="copilotBusy()" />
+                <input aria-label="Ask AI Employee Agent" placeholder="Ask about an employee..." [value]="copilotQuestion()" (input)="updateCopilotQuestion($event)" (keyup.enter)="sendCopilot()" [disabled]="copilotBusy()" />
                 <button (click)="sendCopilot()" [disabled]="copilotBusy()">{{ copilotBusy() ? '...' : '→' }}</button>
               </div>
             </article>
